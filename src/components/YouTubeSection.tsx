@@ -15,7 +15,7 @@ const compact = (n: string | number) => {
   const v = +n;
   return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : `${v}`;
 };
-// ISO 8601 duration -> seconds (to skip Shorts) and -> "m:ss"
+// ISO 8601 duration -> seconds and -> "m:ss"
 const seconds = (d: string) => {
   const m = d.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
   return m ? +(m[1] || 0) * 3600 + +(m[2] || 0) * 60 + +(m[3] || 0) : 0;
@@ -41,17 +41,25 @@ const YouTubeSection = () => {
           views: c.statistics.viewCount, url: `https://youtube.com/channel/${CHANNEL}`,
         });
 
-        const search = await (await fetch(api(`search?part=snippet&channelId=${CHANNEL}&type=video&order=date&maxResults=50`))).json();
-        const ids = search.items.map((i: any) => i.id.videoId).join(",");
-        const details = await (await fetch(api(`videos?part=snippet,contentDetails,statistics&id=${ids}`))).json();
-        const byId = new Map<string, any>(details.items.map((d: any) => [d.id, d]));
+        // Long-form uploads only. YouTube keeps an automatic "long-form" playlist per channel (UULF + the
+        // channel id without "UC"), which already leaves Shorts out. Costs 1 quota unit, search costs 100.
+        // Fallback: the plain uploads playlist (UU...), keeping only videos over 3 min (Shorts can run up to 3 min).
+        const fetchItems = async (playlist: string, max: number) => {
+          const r = await (await fetch(api(`playlistItems?part=contentDetails&playlistId=${playlist}&maxResults=${max}`))).json();
+          return (r.items ?? []).map((i: any) => i.contentDetails.videoId as string);
+        };
+        const tail = CHANNEL.slice(2);
+        let ids = await fetchItems(`UULF${tail}`, 3).catch(() => [] as string[]);
+        let minSecs = 0;
+        if (!ids.length) { ids = await fetchItems(`UU${tail}`, 30).catch(() => [] as string[]); minSecs = 180; }
+        const details = await (await fetch(api(`videos?part=snippet,contentDetails,statistics&id=${ids.join(",")}`))).json();
+        const byId = new Map<string, any>((details.items ?? []).map((d: any) => [d.id, d]));
 
-        // latest 3 real videos: skip Shorts (<= 60s)
         const out: Video[] = [];
-        for (const i of search.items) {
-          const d = byId.get(i.id.videoId);
+        for (const id of ids) {
+          const d = byId.get(id);
           const secs = d ? seconds(d.contentDetails.duration) : 0;
-          if (secs <= 60) continue;
+          if (!d || secs <= minSecs) continue;
           out.push({
             id: d.id, title: d.snippet.title, description: d.snippet.description, duration: clock(secs),
             thumbnail: d.snippet.thumbnails.maxres?.url ?? d.snippet.thumbnails.high.url,
