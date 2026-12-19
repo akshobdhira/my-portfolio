@@ -6,8 +6,8 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --background: 34 54% 97%;
+    --foreground: 51 39% 13%;
 
     --card: 0 0% 100%;
     --card-foreground: 222.2 84% 4.9%;
@@ -15,14 +15,14 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222.2 84% 4.9%;
 
-    --primary: 222.2 47.4% 11.2%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 14 94% 51%;
+    --primary-foreground: 34 54% 97%;
 
     --secondary: 210 40% 96.1%;
     --secondary-foreground: 222.2 47.4% 11.2%;
 
     --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted-foreground: 68 3% 46%;
 
     --accent: 210 40% 96.1%;
     --accent-foreground: 222.2 47.4% 11.2%;
@@ -30,7 +30,7 @@
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 214.3 31.8% 91.4%;
+    --border: 40 14% 86%;
     --input: 214.3 31.8% 91.4%;
     --ring: 222.2 84% 4.9%;
 
@@ -92,15 +92,35 @@
 
   body {
     @apply bg-background text-foreground font-sans;
-    background: linear-gradient(180deg, #f3f6fa 0%, #dbeafe 100%);
+    letter-spacing: -0.01em;
   }
 
-  .dark body {
-    background: none;
+  ::selection {
+    @apply bg-primary text-primary-foreground;
   }
 
   html {
     scroll-behavior: smooth;
+  }
+}
+
+@layer components {
+  /* content column: 80px rail + 40px gutter on the left, 120px on the right (matches the reference at 1440) */
+  .wrap { @apply px-4 md:ml-20 md:pl-10 md:pr-[120px]; }
+}
+
+/* Hero avatar parallax: 40% of scroll distance (see HeroSection). Runs on the compositor. */
+@keyframes avatar-par {
+  to { transform: translateY(calc(400px / var(--u, 1))); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .avatar-parallax {
+      animation: avatar-par linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 1000px;
+      will-change: transform;
+    }
   }
 }
 

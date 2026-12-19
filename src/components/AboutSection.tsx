@@ -1,81 +1,58 @@
-
-import { motion } from 'framer-motion';
-import { useInView } from 'framer-motion';
-import { useRef } from 'react';
+import { AnimatePresence, motion } from "framer-motion";
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import SplitWords from "./SplitWords";
+import { experience, profile } from "@/data/site";
 
 const AboutSection = () => {
-  const ref = useRef(null);
-  const isInView = useInView(ref, { once: true, margin: "-100px" });
-
+  const [open, setOpen] = useState(0);
   return (
-    <section id="about" className="py-20 bg-muted/30" ref={ref}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div
-          initial={{ opacity: 0, y: 50 }}
-          animate={isInView ? { opacity: 1, y: 0 } : {}}
-          transition={{ duration: 0.8 }}
-          className="text-center mb-16"
-        >
-          <h2 className="text-4xl md:text-5xl font-bold mb-4">
-            About <span className="gradient-text">Me</span>
-          </h2>
-          <div className="w-24 h-1 bg-gradient-to-r from-neon-blue to-neon-purple mx-auto" />
-        </motion.div>
+    <section id="about" className="wrap pt-24 md:pt-44">
+      <div className="mx-auto max-w-[1200px]">
+        <h2 className="max-w-[640px] text-[28px] font-semibold leading-[1.1] tracking-[-0.03em] md:max-w-[600px] md:text-[44px] md:leading-[48.4px]">
+          <SplitWords segments={[{ text: "I'm open to roles and projects." }, { text: "I build products and grow businesses.", muted: true }]} />
+        </h2>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-          <motion.div
-            initial={{ opacity: 0, x: -50 }}
-            animate={isInView ? { opacity: 1, x: 0 } : {}}
-            transition={{ delay: 0.2, duration: 0.8 }}
-            className="relative"
-          >
-            <div className="relative w-80 h-80 mx-auto">
-              <div className="absolute inset-0 bg-gradient-to-r from-neon-blue to-neon-purple rounded-full animate-pulse" />
-              <div className="absolute inset-2 bg-background rounded-full" />
-              <div className="absolute inset-4 rounded-full overflow-hidden">
-                <img
-                  src="/Gemini_Generated_Image_vs33apvs33apvs33.png"
-                  alt="Profile"
-                  className="w-full h-full object-cover"
-                />
+        <div className="mt-14 md:mt-[40px]">
+          {experience.map((e, i) => {
+            const hasBody = !!e.body;
+            const isOpen = hasBody && open === i;
+            return (
+              <div key={e.role} className="relative">
+                <div className={`border-b transition-colors md:w-[793px] ${isOpen ? "border-foreground/50" : "border-border"}`}>
+                  <button disabled={!hasBody} onClick={() => setOpen(isOpen ? -1 : i)} className={`grid w-full grid-cols-[1fr_auto] items-center gap-4 py-5 text-left md:grid-cols-[407px_1fr] md:py-[22px] ${hasBody ? "" : "cursor-default"}`}>
+                    <span>
+                      <span className="block text-[21px] font-semibold leading-[1.1] tracking-[0.01em]">{e.role}</span>
+                      <span className="block text-[21px] font-semibold leading-[1.1] tracking-[0.01em] text-muted-foreground">{e.org}</span>
+                    </span>
+                    <span className="hidden text-base font-semibold tracking-[0.02em] text-muted-foreground md:block">{e.when}</span>
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {isOpen && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden"
+                      >
+                        <p className="max-w-[530px] pb-6 text-base font-medium leading-[1.35] text-muted-foreground">{e.body}</p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+                {hasBody && <button
+                  aria-label={isOpen ? "Collapse" : "Expand"} onClick={() => setOpen(isOpen ? -1 : i)}
+                  className="absolute right-0 top-[22px] md:left-[1000px] md:right-auto"
+                >
+                  <Plus className={`h-6 w-6 text-primary transition-transform duration-500 ${isOpen ? "rotate-45" : ""}`} strokeWidth={1.75} />
+                </button>}
               </div>
-            </div>
-          </motion.div>
+            );
+          })}
+        </div>
 
-          <motion.div
-            initial={{ opacity: 0, x: 50 }}
-            animate={isInView ? { opacity: 1, x: 0 } : {}}
-            transition={{ delay: 0.4, duration: 0.8 }}
-            className="space-y-6"
-          >
-            <h3 className="text-2xl md:text-3xl font-semibold">
-              Passionate Developer & Problem Solver
-            </h3>
-            
-            <p className="text-lg text-muted-foreground leading-relaxed">
-              I'm a final-year Computer Science Engineering student with a passion for 
-              creating innovative digital solutions. My journey in tech has been driven 
-              by curiosity and a desire to solve real-world problems through code.
-            </p>
-
-            <p className="text-lg text-muted-foreground leading-relaxed">
-              With expertise in full-stack development, machine learning, and modern 
-              web technologies, I've worked on various projects ranging from web 
-              applications to AI-powered solutions. I believe in writing clean, 
-              efficient code and creating user experiences that make a difference.
-            </p>
-
-            <div className="pt-8">
-              <a
-                href="https://cyraksh.vercel.app/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-block px-8 py-3 bg-gradient-to-r from-neon-blue to-neon-purple text-white font-semibold rounded-lg hover:shadow-lg hover:shadow-neon-blue/50 transition-all duration-300 transform hover:scale-105"
-              >
-                Learn More About My Startup
-              </a>
-            </div>
-          </motion.div>
+        <div className="mt-6 flex flex-col gap-1 md:mt-[24px]">
+          <a href={profile.linkedin} target="_blank" rel="noopener noreferrer" className="w-fit text-base font-semibold tracking-[0.02em] text-primary hover:underline underline-offset-4">Connect on Linkedin</a>
+          <a href={profile.startup} target="_blank" rel="noopener noreferrer" className="w-fit text-base font-semibold tracking-[0.02em] text-muted-foreground hover:text-foreground">About my startup</a>
+          <a href={profile.resume} download className="w-fit text-base font-semibold tracking-[0.02em] text-muted-foreground hover:text-foreground">Download my resume</a>
         </div>
       </div>
     </section>
