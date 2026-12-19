@@ -1,317 +1,153 @@
-import { motion } from 'framer-motion';
-import { useInView } from 'framer-motion';
-import { useRef, useState, useEffect } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { motion } from "framer-motion";
+import { Play } from "lucide-react";
+import { useEffect, useState } from "react";
+import SplitWords from "./SplitWords";
+import { profile } from "@/data/site";
 
-interface YouTubeVideo {
-  id: string;
-  title: string;
-  description: string;
-  thumbnail: string;
-  duration: string;
-  views: string;
-  publishDate: string;
-  url: string;
-  tags: string[];
-}
+type Video = { id: string; title: string; description: string; thumbnail: string; duration: string; views: string; date: string; tags: string[] };
+type Stats = { title: string; videos: string; subscribers: string; views: string; url: string };
 
-interface ChannelStats {
-  subscriberCount: string;
-  videoCount: string;
-  viewCount: string;
-  channelTitle: string;
-  channelUrl: string;
-}
+const KEY = import.meta.env.VITE_YOUTUBE_API_KEY;
+const CHANNEL = import.meta.env.VITE_YOUTUBE_CHANNEL_ID;
+const api = (path: string) => `https://www.googleapis.com/youtube/v3/${path}&key=${KEY}`;
+
+const compact = (n: string | number) => {
+  const v = +n;
+  return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : `${v}`;
+};
+// ISO 8601 duration -> seconds (to skip Shorts) and -> "m:ss"
+const seconds = (d: string) => {
+  const m = d.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+  return m ? +(m[1] || 0) * 3600 + +(m[2] || 0) * 60 + +(m[3] || 0) : 0;
+};
+const clock = (s: number) => {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
 
 const YouTubeSection = () => {
-  const ref = useRef(null);
-  const isInView = useInView(ref, { once: true, margin: "-100px" });
-  
-  const [videos, setVideos] = useState<YouTubeVideo[]>([]);
-  const [channelStats, setChannelStats] = useState<ChannelStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Format duration from ISO 8601 to readable format
-  const formatDuration = (duration: string): string => {
-    const match = duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-    if (!match) return '0:00';
-    
-    const hours = parseInt(match[1] || '0');
-    const minutes = parseInt(match[2] || '0');
-    const seconds = parseInt(match[3] || '0');
-    
-    if (hours > 0) {
-      return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-    }
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  };
-
-  // Format view count
-  const formatViews = (views: string): string => {
-    const num = parseInt(views);
-    if (num >= 1000000) {
-      return `${(num / 1000000).toFixed(1)}M`;
-    } else if (num >= 1000) {
-      return `${(num / 1000).toFixed(1)}k`;
-    }
-    return num.toString();
-  };
-
-  // Format subscriber count
-  const formatSubscribers = (count: string): string => {
-    const num = parseInt(count);
-    if (num >= 1000000) {
-      return `${(num / 1000000).toFixed(1)}M`;
-    } else if (num >= 1000) {
-      return `${(num / 1000).toFixed(1)}k`;
-    }
-    return num.toString();
-  };
+  const [videos, setVideos] = useState<Video[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(KEY && CHANNEL ? "loading" : "error");
 
   useEffect(() => {
-    const fetchYouTubeData = async () => {
+    if (!KEY || !CHANNEL) return;
+    (async () => {
       try {
-        const apiKey = import.meta.env.VITE_YOUTUBE_API_KEY;
-        const channelId = import.meta.env.VITE_YOUTUBE_CHANNEL_ID;
+        const channel = await (await fetch(api(`channels?part=statistics,snippet&id=${CHANNEL}`))).json();
+        const c = channel.items?.[0];
+        if (c) setStats({
+          title: c.snippet.title, videos: c.statistics.videoCount, subscribers: c.statistics.subscriberCount,
+          views: c.statistics.viewCount, url: `https://youtube.com/channel/${CHANNEL}`,
+        });
 
-        if (!apiKey || !channelId) {
-          throw new Error('YouTube API key or Channel ID not configured');
-        }
+        const search = await (await fetch(api(`search?part=snippet&channelId=${CHANNEL}&type=video&order=date&maxResults=50`))).json();
+        const ids = search.items.map((i: any) => i.id.videoId).join(",");
+        const details = await (await fetch(api(`videos?part=snippet,contentDetails,statistics&id=${ids}`))).json();
+        const byId = new Map<string, any>(details.items.map((d: any) => [d.id, d]));
 
-        // Fetch channel statistics
-        const channelResponse = await fetch(
-          `https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&id=${channelId}&key=${apiKey}`
-        );
-        const channelData = await channelResponse.json();
-
-        if (channelData.items && channelData.items.length > 0) {
-          const channel = channelData.items[0];
-          setChannelStats({
-            subscriberCount: channel.statistics.subscriberCount,
-            videoCount: channel.statistics.videoCount,
-            viewCount: channel.statistics.viewCount,
-            channelTitle: channel.snippet.title,
-            channelUrl: `https://youtube.com/channel/${channelId}`
+        // latest 3 real videos: skip Shorts (<= 60s)
+        const out: Video[] = [];
+        for (const i of search.items) {
+          const d = byId.get(i.id.videoId);
+          const secs = d ? seconds(d.contentDetails.duration) : 0;
+          if (secs <= 60) continue;
+          out.push({
+            id: d.id, title: d.snippet.title, description: d.snippet.description, duration: clock(secs),
+            thumbnail: d.snippet.thumbnails.maxres?.url ?? d.snippet.thumbnails.high.url,
+            views: compact(d.statistics.viewCount),
+            date: new Date(d.snippet.publishedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+            tags: (d.snippet.tags ?? []).slice(0, 3),
           });
+          if (out.length === 3) break;
         }
-
-        // Fetch latest videos (excluding shorts - videos longer than 60 seconds)
-        const videosResponse = await fetch(
-          `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelId}&type=video&order=date&maxResults=50&key=${apiKey}`
-        );
-        const videosData = await videosResponse.json();
-
-        if (videosData.items) {
-          // Get detailed video information including duration and view count
-          const videoIds = videosData.items.map((item: any) => item.id.videoId).join(',');
-          const detailsResponse = await fetch(
-            `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${videoIds}&key=${apiKey}`
-          );
-          const detailsData = await detailsResponse.json();
-
-          // Filter out shorts (videos under 60 seconds) and get only 3 videos
-          const longVideos: YouTubeVideo[] = [];
-
-          for (let i = 0; i < videosData.items.length && longVideos.length < 3; i++) {
-            const item = videosData.items[i];
-            const details = detailsData.items[i];
-
-            // Parse duration to check if it's longer than 60 seconds
-            const durationMatch = details.contentDetails.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
-            if (durationMatch) {
-              const hours = parseInt(durationMatch[1] || '0');
-              const minutes = parseInt(durationMatch[2] || '0');
-              const seconds = parseInt(durationMatch[3] || '0');
-              const totalSeconds = hours * 3600 + minutes * 60 + seconds;
-
-              // Only include videos longer than 60 seconds (not shorts)
-              if (totalSeconds > 60) {
-                longVideos.push({
-                  id: item.id.videoId,
-                  title: item.snippet.title,
-                  description: item.snippet.description,
-                  thumbnail: item.snippet.thumbnails.maxres?.url || item.snippet.thumbnails.high?.url,
-                  duration: formatDuration(details.contentDetails.duration),
-                  views: formatViews(details.statistics.viewCount),
-                  publishDate: item.snippet.publishedAt,
-                  url: `https://youtube.com/watch?v=${item.id.videoId}`,
-                  tags: item.snippet.tags?.slice(0, 3) || []
-                });
-              }
-            }
-          }
-
-          setVideos(longVideos);
-        }
-      } catch (err) {
-        console.error('Error fetching YouTube data:', err);
-        setError('Failed to load YouTube videos');
-      } finally {
-        setLoading(false);
+        setVideos(out);
+        setStatus("ready");
+      } catch (e) {
+        console.error("YouTube fetch failed", e);
+        setStatus("error");
       }
-    };
-
-    fetchYouTubeData();
+    })();
   }, []);
 
-  if (loading) {
-    return (
-      <section id="youtube" className="py-20 bg-muted/30" ref={ref}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-neon-blue mx-auto"></div>
-            <p className="mt-4 text-muted-foreground">Loading YouTube videos...</p>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  if (error) {
-    return (
-      <section id="youtube" className="py-20 bg-muted/30" ref={ref}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-red-500">{error}</p>
-            <p className="text-sm text-muted-foreground mt-2">
-              Please check your API configuration
-            </p>
-          </div>
-        </div>
-      </section>
-    );
-  }
+  const channelUrl = stats?.url ?? (CHANNEL ? `https://youtube.com/channel/${CHANNEL}` : profile.socials.find((s) => s.name === "YouTube")!.url);
 
   return (
-    <section id="youtube" className="py-20 bg-muted/30" ref={ref}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <motion.div
-          initial={{ opacity: 0, y: 50 }}
-          animate={isInView ? { opacity: 1, y: 0 } : {}}
-          transition={{ duration: 0.8 }}
-          className="text-center mb-16"
-        >
-          <h2 className="text-4xl md:text-5xl font-bold mb-4">
-            YouTube <span className="gradient-text">Videos</span>
+    <section id="youtube" className="wrap pt-24 md:pt-44">
+      <div className="mx-auto max-w-[1200px]">
+        <div className="flex items-baseline gap-4">
+          <h2 className="text-[28px] font-semibold leading-none tracking-[-0.03em] md:text-[44px] md:leading-[48.4px]">
+            <SplitWords segments={[{ text: "YouTube" }, { text: "videos.", muted: true }]} />
           </h2>
-          <div className="w-24 h-1 bg-gradient-to-r from-neon-blue to-neon-purple mx-auto mb-8" />
-          <p className="text-xl text-muted-foreground max-w-3xl mx-auto text-center">
-            Hands-on tech content in cybersecurity, AI, data science, and emerging tech<br className="hidden sm:block" />
-            featuring breaking down tools, building projects,<br className="hidden sm:block" />
-            and showing how it really works.
-          </p>
-        </motion.div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {videos.map((video, index) => (
-            <motion.div
-              key={video.id}
-              initial={{ opacity: 0, y: 50 }}
-              animate={isInView ? { opacity: 1, y: 0 } : {}}
-              transition={{ delay: index * 0.2, duration: 0.8 }}
-            >
-              <Card 
-                className="glass border-0 h-full card-hover group cursor-pointer bg-gradient-to-br from-blue-100 to-blue-300 dark:bg-card"
-                onClick={() => window.open(video.url, '_blank')}
-              >
-                <div className="relative overflow-hidden rounded-t-lg">
-                  <img
-                    src={video.thumbnail}
-                    alt={video.title}
-                    className="w-full h-48 object-cover transition-transform duration-300 group-hover:scale-110"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                  <div className="absolute bottom-2 right-2 bg-black/70 text-white text-xs px-2 py-1 rounded">
-                    {video.duration}
-                  </div>
-                  {/* Play button overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                    <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center backdrop-blur-sm">
-                      <div className="w-0 h-0 border-l-8 border-l-white border-t-4 border-t-transparent border-b-4 border-b-transparent ml-1" />
-                    </div>
-                  </div>
-                </div>
-
-                <CardContent className="p-6">
-                  <h3 className="text-lg font-semibold mb-3 line-clamp-2 group-hover:text-neon-blue transition-colors">
-                    {video.title}
-                  </h3>
-                  
-                  <p className="text-sm text-muted-foreground mb-4 line-clamp-3">
-                    {video.description}
-                  </p>
-
-                  <div className="flex items-center justify-between mb-4 text-sm text-muted-foreground">
-                    <span>{video.views} views</span>
-                    <span>
-                      {new Date(video.publishDate).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric'
-                      })}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-1 mb-4">
-                    {video.tags.slice(0, 3).map((tag) => (
-                      <Badge key={tag} variant="secondary" className="text-xs">
-                        {tag}
-                      </Badge>
-                    ))}
-                  </div>
-
-                  <div className="text-center">
-                    <span className="text-sm text-neon-blue group-hover:underline">
-                      Watch Video →
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
+          <a href={channelUrl} target="_blank" rel="noopener noreferrer" className="text-base font-semibold tracking-[0.02em] text-primary underline-offset-4 hover:underline">See all</a>
         </div>
+        <p className="mt-6 max-w-[640px] text-lg font-medium leading-[1.35] text-muted-foreground md:text-2xl md:leading-[1.15] md:tracking-[-0.01em]">
+          Hands-on tech content in cybersecurity, AI, data science and emerging tech: breaking down tools, building projects and showing how it really works.
+        </p>
 
-        {channelStats && (
-          <motion.div
-            initial={{ opacity: 0, y: 30 }}
-            animate={isInView ? { opacity: 1, y: 0 } : {}}
-            transition={{ delay: 0.8, duration: 0.8 }}
-            className="text-center mt-12"
-          >
-            <div className="mb-8 p-6 glass rounded-xl">
-              <h3 className="text-2xl font-semibold mb-4">{channelStats.channelTitle} Statistics</h3>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-                <div>
-                  <div className="text-3xl font-bold text-neon-blue">{channelStats.videoCount}</div>
-                  <div className="text-muted-foreground">Videos</div>
-                </div>
-                <div>
-                  <div className="text-3xl font-bold text-neon-purple">{formatSubscribers(channelStats.subscriberCount)}</div>
-                  <div className="text-muted-foreground">Subscribers</div>
-                </div>
-                <div>
-                  <div className="text-3xl font-bold text-neon-pink">{formatViews(channelStats.viewCount)}</div>
-                  <div className="text-muted-foreground">Total Views</div>
-                </div>
-                <div>
-                  <div className="text-3xl font-bold text-neon-green">98%</div>
-                  <div className="text-muted-foreground">Like Ratio</div>
-                </div>
-              </div>
+        {status === "loading" && (
+          <div className="mt-12 grid gap-x-5 gap-y-10 md:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="aspect-video animate-pulse bg-foreground/[0.06]" />)}
+          </div>
+        )}
+
+        {status === "error" && (
+          <p className="mt-12 text-base font-medium text-muted-foreground">
+            The latest videos couldn't load right now. Watch them on the <a href={channelUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline-offset-4 hover:underline">channel</a> instead.
+          </p>
+        )}
+
+        {status === "ready" && (
+          <>
+            <div className="mt-12 grid gap-x-5 gap-y-14 md:grid-cols-3">
+              {videos.map((v, i) => (
+                <motion.a
+                  key={v.id} href={`https://youtube.com/watch?v=${v.id}`} target="_blank" rel="noopener noreferrer"
+                  initial={{ opacity: 0, y: 40 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-60px" }}
+                  transition={{ duration: 0.8, delay: i * 0.1, ease: [0.22, 1, 0.36, 1] }}
+                  className="group block"
+                >
+                  <div className="relative aspect-video overflow-hidden bg-foreground/[0.06]">
+                    <img src={v.thumbnail} alt={v.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                    <span className="absolute bottom-3 right-3 bg-background px-2 py-0.5 text-sm font-semibold tracking-[0.02em]">{v.duration}</span>
+                    <span className="absolute inset-0 grid place-items-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+                      <span className="grid h-16 w-16 place-items-center rounded-full bg-primary text-background">
+                        <Play className="ml-1 h-6 w-6 fill-current" />
+                      </span>
+                    </span>
+                  </div>
+                  <div className="px-3 pt-6">
+                    <h3 className="line-clamp-2 text-base font-semibold tracking-[0.02em] transition-colors group-hover:text-primary">{v.title}</h3>
+                    <p className="mt-1 line-clamp-3 text-base font-medium leading-[1.35] text-muted-foreground">{v.description}</p>
+                    <p className="mt-4 text-sm font-semibold tracking-[0.02em] text-muted-foreground">{v.views} views · {v.date}</p>
+                    {v.tags.length > 0 && (
+                      <ul className="mt-3 flex flex-wrap gap-2">
+                        {v.tags.map((t) => <li key={t} className="rounded bg-primary/15 px-2.5 py-0.5 text-sm font-medium text-primary">{t}</li>)}
+                      </ul>
+                    )}
+                    <span className="mt-4 inline-block text-base font-semibold tracking-[0.02em] text-primary group-hover:underline underline-offset-4">Watch video</span>
+                  </div>
+                </motion.a>
+              ))}
             </div>
 
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => window.open(channelStats.channelUrl, '_blank')}
-              className="border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
-            >
-              Subscribe to Channel
-            </Button>
-          </motion.div>
+            {stats && (
+              <div className="mt-20">
+                <p className="mb-4 text-base font-semibold tracking-[0.02em] text-muted-foreground">{stats.title} statistics</p>
+                <div className="grid grid-cols-3 border-l border-t border-border md:max-w-[609px]">
+                  {[["Videos", compact(stats.videos)], ["Subscribers", compact(stats.subscribers)], ["Total views", compact(stats.views)]].map(([label, n]) => (
+                    <div key={label} className="border-b border-r border-border px-4 py-6">
+                      <p className="text-[28px] font-semibold leading-none tracking-[-0.03em] md:text-[44px]">{n}</p>
+                      <p className="mt-2 text-base font-medium text-muted-foreground">{label}</p>
+                    </div>
+                  ))}
+                </div>
+                <a href={stats.url} target="_blank" rel="noopener noreferrer" className="mt-8 inline-block rounded-full border border-primary px-7 py-3.5 text-base font-medium text-primary transition-colors hover:bg-primary hover:text-background">
+                  Subscribe to channel
+                </a>
+              </div>
+            )}
+          </>
         )}
       </div>
     </section>

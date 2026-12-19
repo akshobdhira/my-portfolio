@@ -1,53 +1,32 @@
-
-import { useState, useEffect } from 'react';
-import Navigation from '@/components/Navigation';
-import HeroSection from '@/components/HeroSection';
-import AboutSection from '@/components/AboutSection';
-import ProjectsSection from '@/components/ProjectsSection';
-import SkillsSection from '@/components/SkillsSection';
-import ContactSection from '@/components/ContactSection';
-import LinkedInArticles from '@/components/LinkedInArticles';
-// import CodingProfiles from '@/components/CodingProfiles';
-import YouTubeSection from '@/components/YouTubeSection';
-import ThemeToggle from '@/components/ThemeToggle';
-import ParticlesBackground from '@/components/ParticlesBackground';
+import { useState } from "react";
+import Rails from "@/components/Rails";
+import Preloader from "@/components/Preloader";
+import HeroSection from "@/components/HeroSection";
+import IntroSection from "@/components/IntroSection";
+import SkillsSection from "@/components/SkillsSection";
+import YouTubeSection from "@/components/YouTubeSection";
+import ToolsSection from "@/components/ToolsSection";
+import ProjectsSection from "@/components/ProjectsSection";
+import AboutSection from "@/components/AboutSection";
+import LinkedInArticles from "@/components/LinkedInArticles";
+import ContactSection from "@/components/ContactSection";
 
 const Index = () => {
-  const [activeSection, setActiveSection] = useState('hero');
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            setActiveSection(entry.target.id);
-          }
-        });
-      },
-      { threshold: 0.5 }
-    );
-
-    const sections = document.querySelectorAll('section[id]');
-    sections.forEach((section) => observer.observe(section));
-
-    return () => observer.disconnect();
-  }, []);
-
+  const [loaded, setLoaded] = useState(false);
   return (
-    <div className="min-h-screen bg-background text-foreground overflow-x-hidden">
-      <ParticlesBackground />
-      <Navigation activeSection={activeSection} />
-      <ThemeToggle />
-      
+    <div className="min-h-screen overflow-x-clip bg-background text-foreground">
+      {!loaded && <Preloader onDone={() => setLoaded(true)} />}
+      <Rails />
       <main>
         <HeroSection />
-        <AboutSection />
-        <ProjectsSection />
+        <IntroSection />
         <SkillsSection />
+        <ToolsSection />
+        <ProjectsSection />
+        <AboutSection />
         <YouTubeSection />
         <LinkedInArticles />
         <ContactSection />
-        {/* <CodingProfiles /> */}
       </main>
     </div>
   );
